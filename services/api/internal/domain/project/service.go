@@ -10,6 +10,7 @@ import (
 
 // CreateProjectInput carries fields required to create a new project.
 type CreateProjectInput struct {
+	Kind         ProjectKind
 	Name         string
 	Description  string
 	TaskIDPrefix string

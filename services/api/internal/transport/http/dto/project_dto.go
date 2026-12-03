@@ -12,10 +12,11 @@ import (
 
 // CreateProjectRequest is the body for POST /projects.
 type CreateProjectRequest struct {
-	Name         string         `json:"name" binding:"required"`
-	Description  string         `json:"description"`
-	TaskIDPrefix string         `json:"task_id_prefix"`
-	Settings     map[string]any `json:"settings"`
+	Kind         projectdom.ProjectKind `json:"kind" binding:"omitempty,oneof=standard initiatives"`
+	Name         string                 `json:"name" binding:"required"`
+	Description  string                 `json:"description"`
+	TaskIDPrefix string                 `json:"task_id_prefix"`
+	Settings     map[string]any         `json:"settings"`
 }
 
 // UpdateProjectRequest is the body for PATCH /projects/:projectId.
@@ -28,11 +29,12 @@ type UpdateProjectRequest struct {
 
 // ProjectResponse is the public representation of a project.
 type ProjectResponse struct {
-	ID           uuid.UUID      `json:"id"`
-	Name         string         `json:"name"`
-	Description  string         `json:"description"`
-	TaskIDPrefix string         `json:"task_id_prefix"`
-	Settings     map[string]any `json:"settings"`
+	Kind         projectdom.ProjectKind `json:"kind"`
+	ID           uuid.UUID              `json:"id"`
+	Name         string                 `json:"name"`
+	Description  string                 `json:"description"`
+	TaskIDPrefix string                 `json:"task_id_prefix"`
+	Settings     map[string]any         `json:"settings"`
 	// JevConfigured/JevBaseURL/JevModel describe this project's Jev setup
 	// without ever exposing the API key itself (same has_*-boolean
 	// convention as AgentResponse's has_cli_api_key etc.) — see
@@ -76,6 +78,7 @@ func ProjectFromEntity(p *projectdom.Project) ProjectResponse {
 		settings = map[string]any{}
 	}
 	return ProjectResponse{
+		Kind:          p.Kind(),
 		ID:            p.ID,
 		Name:          p.Name,
 		Description:   p.Description,

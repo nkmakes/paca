@@ -287,6 +287,8 @@ func (s *Service) Create(ctx context.Context, in projectdom.CreateProjectInput) 
 		CreatedAt:    now,
 	}
 
+	p.SetKind(in.Kind)
+
 	setup := projectdom.ProjectSetup{Creator: in.CreatedBy, CreatorRole: defaultroles.ProjectAdmin}
 	for _, r := range defaultroles.Instantiate(p.ID) {
 		setup.Roles = append(setup.Roles, projectdom.SetupRole{
@@ -318,7 +320,7 @@ func (s *Service) Create(ctx context.Context, in projectdom.CreateProjectInput) 
 	}
 
 	// Bootstrap default task types and statuses.
-	if s.taskRepo != nil {
+	if s.taskRepo != nil && p.Kind() != projectdom.ProjectKindInitiatives {
 		if err := s.seedDefaultTaskTypes(ctx, p.ID, now); err != nil {
 			return nil, err
 		}
@@ -390,7 +392,9 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in projectdom.Update
 		p.TaskIDPrefix = rawPrefix
 	}
 	if in.Settings != nil {
+		kind := p.Kind()
 		p.Settings = cloneSettings(in.Settings)
+		p.SetKind(kind)
 	}
 
 	if err := s.repo.Update(ctx, p); err != nil {

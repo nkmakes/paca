@@ -423,6 +423,20 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Kind == projectdom.ProjectKindInitiatives {
+		principal, err := middleware.IAMPrincipalFrom(r)
+		if err != nil {
+			presenter.Error(w, r, err)
+			return
+		}
+		allowed, _ := iam.AllowedAll(r.Context(), h.authorizer, principal,
+			iam.PlatformResource(iam.ActionPluginsWrite), iam.ActionPluginsWrite)
+		if !allowed {
+			presenter.Error(w, r, apierr.New(apierr.CodeForbidden, "Initiatives requires permission to administer plugins"))
+			return
+		}
+	}
+
 	// The caller is the creator, whatever kind of account it is: an agent that
 	// creates a project does so with its own permissions and owns the result.
 	var createdBy *uuid.UUID
@@ -431,6 +445,7 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p, err := h.svc.Create(r.Context(), projectdom.CreateProjectInput{
+		Kind:         req.Kind,
 		Name:         req.Name,
 		Description:  req.Description,
 		TaskIDPrefix: req.TaskIDPrefix,
