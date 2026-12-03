@@ -7,6 +7,7 @@ import type { RoleSummary } from "./role-api";
 // ── Shapes ────────────────────────────────────────────────────────────────────
 
 export interface Project {
+	kind?: "standard" | "initiatives";
 	id: string;
 	name: string;
 	description: string;
@@ -119,6 +120,7 @@ export async function getProject(projectId: string): Promise<Project> {
 }
 
 export async function createProject(payload: {
+	kind?: "standard" | "initiatives";
 	name: string;
 	description?: string;
 	task_id_prefix?: string;

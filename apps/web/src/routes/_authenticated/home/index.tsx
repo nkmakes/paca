@@ -42,11 +42,14 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { InitiativesHome } from "@/features/initiatives/initiatives-home";
 import { usePermissions } from "@/hooks/use-permissions";
+import { myPermissionsQueryOptions } from "@/lib/admin-api";
 import { ApiErrorCode, getApiErrorCode } from "@/lib/api-error";
 import { currentUserQueryOptions } from "@/lib/auth-api";
 import { formatDate } from "@/lib/format-date";
 import { assignedTasksQueryOptions } from "@/lib/interaction-api";
+import { hasPermission } from "@/lib/permissions";
 import {
 	createProject,
 	type Project,
@@ -97,6 +100,9 @@ export function CreateProjectDialog({
 	const { t } = useTranslation("shared");
 	const queryClient = useQueryClient();
 	const [name, setName] = useState("");
+	const [kind, setKind] = useState<"standard" | "initiatives">("standard");
+	const { data: globalActions = [] } = useQuery(myPermissionsQueryOptions);
+	const canCreateInitiatives = hasPermission(globalActions, "plugins:write");
 	const [description, setDescription] = useState("");
 	const [prefix, setPrefix] = useState("");
 	const [prefixTouched, setPrefixTouched] = useState(false);
@@ -106,6 +112,7 @@ export function CreateProjectDialog({
 
 	const reset = () => {
 		setName("");
+		setKind("standard");
 		setDescription("");
 		setPrefix("");
 		setPrefixTouched(false);
@@ -120,6 +127,7 @@ export function CreateProjectDialog({
 			if (!name.trim()) throw new Error("name_required");
 			return createProject({
 				name: name.trim(),
+				...(kind === "initiatives" && canCreateInitiatives ? { kind } : {}),
 				description: description.trim() || undefined,
 				task_id_prefix: prefixTouched ? prefix.trim() || undefined : undefined,
 			});
@@ -179,6 +187,27 @@ export function CreateProjectDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<div className="space-y-4">
+					{canCreateInitiatives && (
+						<div className="space-y-1.5">
+							<Label htmlFor="project-kind">Project type</Label>
+							<select
+								id="project-kind"
+								className="w-full rounded-md border bg-background p-2 text-sm"
+								value={kind}
+								onChange={(event) =>
+									setKind(
+										event.target.value === "initiatives"
+											? "initiatives"
+											: "standard",
+									)
+								}
+							>
+								<option value="standard">Standard</option>
+								<option value="initiatives">Initiatives</option>
+							</select>
+						</div>
+					)}
+
 					<div className="space-y-1.5">
 						<Label htmlFor="project-name">
 							{t("home.createDialog.nameLabel")}
@@ -680,6 +709,8 @@ function HomePage() {
 				{projectCount > 0 ? (
 					<div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
 						<div className="flex min-w-0 flex-col gap-6">
+							<InitiativesHome />
+
 							{/* My Tasks — assigned to the current user across every project */}
 							<section>
 								<SectionHeading

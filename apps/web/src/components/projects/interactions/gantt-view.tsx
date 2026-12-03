@@ -93,6 +93,10 @@ interface GanttViewProps {
 	childFilters?: ChildTaskFilters;
 	/** Identifies the view for remembering which rows are expanded. */
 	viewKey?: string;
+	/** Rows supplied by an alternate source, keyed by root or root/parent. */
+	projectedChildren?: ReadonlyMap<string, Task[]>;
+	taskLabel?: (task: Task) => string | undefined;
+	isTaskReschedulable?: (task: Task) => boolean;
 	tasks: Task[];
 	statuses: TaskStatus[];
 	taskTypes: TaskType[];
@@ -187,6 +191,9 @@ export function GanttView({
 	projectId,
 	childFilters,
 	viewKey = "default",
+	projectedChildren,
+	taskLabel,
+	isTaskReschedulable,
 	tasks,
 	statuses,
 	taskTypes,
@@ -352,12 +359,15 @@ export function GanttView({
 	// ── Timeline geometry ─────────────────────────────────────────────────────
 	const range = useMemo(() => {
 		const spans: TaskSpan[] = [];
-		for (const task of tasks) {
+		for (const task of [
+			...tasks,
+			...(projectedChildren ? [...projectedChildren.values()].flat() : []),
+		]) {
 			const s = taskSpan(task.start_date, task.due_date);
 			if (s) spans.push(s);
 		}
 		return computeRange(spans, today, zoom);
-	}, [tasks, today, zoom]);
+	}, [tasks, projectedChildren, today, zoom]);
 	const chartWidth = chartWidthOf(range, zoom);
 	const scale = useMemo(
 		() =>
@@ -498,7 +508,12 @@ export function GanttView({
 		span: TaskSpan,
 		mode: DragMode,
 	) => {
-		if (!canReschedule || e.button !== 0) return;
+		if (
+			!canReschedule ||
+			(isTaskReschedulable && !isTaskReschedulable(task)) ||
+			e.button !== 0
+		)
+			return;
 		e.stopPropagation();
 		e.preventDefault();
 		(e.currentTarget as Element).setPointerCapture?.(e.pointerId);
@@ -672,8 +687,10 @@ export function GanttView({
 		}
 		// Keep the handles mounted while dragging: unmounting the element that
 		// holds pointer capture would drop the drag when the bar gets narrow.
+		const editableBar =
+			canReschedule && (!isTaskReschedulable || isTaskReschedulable(task));
 		const resizable =
-			canReschedule && (isDragging || box.width >= MIN_RESIZABLE_PX);
+			editableBar && (isDragging || box.width >= MIN_RESIZABLE_PX);
 
 		return (
 			<div
@@ -693,7 +710,7 @@ export function GanttView({
 						overdue ? "bg-destructive/55" : "bg-primary/55",
 						singleDate && "border border-primary/50 bg-primary/30",
 						blockers && "ring-2 ring-destructive/70",
-						canReschedule &&
+						editableBar &&
 							"cursor-grab touch-none select-none active:cursor-grabbing",
 						isDragging && "opacity-100 ring-2 ring-primary/60",
 					)}
@@ -734,12 +751,41 @@ export function GanttView({
 		);
 	}
 
+	function renderProjectedChildren(
+		rootId: string,
+		parentId: string,
+		depth: number,
+	): React.ReactNode {
+		if (!projectedChildren || !expansion.isExpanded(parentId) || depth > 3)
+			return null;
+		const key = rootId === parentId ? rootId : `${rootId}/${parentId}`;
+		return projectedChildren.get(key)?.map((child) => (
+			<Fragment key={child.id}>
+				{renderRowBody(child, depth, rootId)}
+				{renderProjectedChildren(rootId, child.id, depth + 1)}
+			</Fragment>
+		));
+	}
+
 	// ── Task row ──────────────────────────────────────────────────────────────
 	/** The clickable row (name column + bar). `depth` > 0 marks a nested child. */
-	function renderRowBody(task: Task, depth: number) {
+	function renderRowBody(task: Task, depth: number, rootId?: string) {
 		latestTasks.current.set(task.id, task);
 		const type = taskTypes.find((tt) => tt.id === task.task_type_id) ?? null;
-		const count = task.subtask_count ?? 0;
+		const projected = projectedChildren?.get(
+			rootId && rootId !== task.id ? `${rootId}/${task.id}` : task.id,
+		);
+		const count = projectedChildren
+			? (projected?.length ?? 0)
+			: (task.subtask_count ?? 0);
+		const done = projectedChildren ? 0 : (task.subtask_done_count ?? 0);
+		const label = taskLabel
+			? taskLabel(task)
+			: taskIdPrefix
+				? `${taskIdPrefix}-${task.task_number}`
+				: task.task_number > 0
+					? `#${task.task_number}`
+					: undefined;
 		const isOpen = expansion.isExpanded(task.id);
 		return (
 			// biome-ignore lint/a11y/useSemanticElements: the chevron is a real button and cannot nest inside one
@@ -808,25 +854,23 @@ export function GanttView({
 								type?.color ?? "oklch(var(--muted-foreground) / 0.25)",
 						}}
 					/>
-					{(taskIdPrefix || task.task_number > 0) && (
+					{label && (
 						<span className="shrink-0 font-[JetBrains_Mono,monospace] text-xs font-semibold tracking-wide text-muted-foreground/90">
-							{taskIdPrefix
-								? `${taskIdPrefix}-${task.task_number}`
-								: `#${task.task_number}`}
+							{label}
 						</span>
 					)}
 					<span className="min-w-0 truncate text-sm font-medium text-foreground/85">
 						{task.title}
 					</span>
-					{nestable && count > 0 && (
+					{nestable && count > 0 && !projectedChildren && (
 						<span
 							title={t("board.subtasks.progress", {
-								done: task.subtask_done_count ?? 0,
+								done,
 								n: count,
 							})}
 							className="shrink-0 rounded-md bg-muted/50 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground"
 						>
-							{task.subtask_done_count ?? 0}/{count}
+							{done}/{count}
 						</span>
 					)}
 					{showAssignee && (
@@ -907,6 +951,10 @@ export function GanttView({
 					{renderRowBody(task, 0)}
 				</div>
 				{nestable &&
+					projectedChildren &&
+					renderProjectedChildren(task.id, task.id, 1)}
+				{nestable &&
+					!projectedChildren &&
 					projectId &&
 					expansion.isExpanded(task.id) &&
 					(task.subtask_count ?? 0) > 0 && (

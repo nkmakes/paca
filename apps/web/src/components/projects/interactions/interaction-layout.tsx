@@ -8,6 +8,8 @@ import {
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Spinner } from "@/components/ui/spinner";
+import { InitiativeTimeline } from "@/features/initiatives/initiative-timeline";
+import { INITIATIVE_PROJECT_KIND } from "@/features/initiatives/portfolio";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { notifyError } from "@/lib/notify";
 
@@ -331,7 +333,7 @@ export function InteractionLayout({
 	interactionKey,
 	title,
 	description,
-	canCreate,
+	canCreate: requestedCanCreate,
 	canEdit,
 	canManageViews,
 	canManageSprints,
@@ -346,6 +348,8 @@ export function InteractionLayout({
 
 	const { data: project } = useQuery(projectQueryOptions(projectId));
 	const taskIdPrefix = project?.task_id_prefix ?? "";
+	const initiativeProject = project?.kind === INITIATIVE_PROJECT_KIND;
+	const canCreate = requestedCanCreate && !initiativeProject;
 
 	const { data: statuses = [] } = useQuery(taskStatusesQueryOptions(projectId));
 	const { data: taskTypes = [] } = useQuery(taskTypesQueryOptions(projectId));
@@ -422,7 +426,7 @@ export function InteractionLayout({
 			!viewsQuery.isSuccess ||
 			views.length > 0 ||
 			seedingRef.current ||
-			taskTypes.length === 0
+			(taskTypes.length === 0 && !initiativeProject)
 		)
 			return;
 		seedingRef.current = true;
@@ -469,6 +473,7 @@ export function InteractionLayout({
 		viewsQuery.isSuccess,
 		views.length,
 		taskTypes.length,
+		initiativeProject,
 		sprintId,
 		context,
 		projectId,
@@ -2293,6 +2298,18 @@ export function InteractionLayout({
 						projectId={projectId}
 						viewId={activeView.id}
 						headerSlot={noteHeaderSlot}
+					/>
+				) : initiativeProject && activeView?.layout === "Gantt" ? (
+					<InitiativeTimeline
+						projectId={projectId}
+						viewKey={subtaskViewKey}
+						viewConfig={activeViewConfig}
+						onZoomChange={(zoom) =>
+							updateViewConfigMutation.mutate({
+								viewId: activeView.id,
+								config: { ...(activeView.config ?? {}), gantt_zoom: zoom },
+							})
+						}
 					/>
 				) : tasksLoading ? (
 					activeView?.layout === "Board" ? (
